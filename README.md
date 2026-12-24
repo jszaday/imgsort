@@ -213,6 +213,9 @@ a `⌨` / `🔍` indicator of the current mode.
 - **Space** / **Down Arrow**: next image · **Up Arrow**: previous image
 - **Enter** (outside the omnibar): open the **results popup** (also the **☑**
   dock button; auto-opens when you advance past the last image)
+- **`** (backtick) or the **▦** dock button: open the **thumbnail grid** of all
+  images, current one highlighted. Arrow keys / Home / End move, **Enter** or a
+  click jumps to that image, **Esc** or a backdrop click closes
 - **Swipe** (drag or two-finger) on the image: left → next, right → previous
 - **?** button (dock): full shortcut list + "Clear session"
 

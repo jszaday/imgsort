@@ -946,6 +946,43 @@
                 background: var(--bg-plain-hover);
             }
 
+            /* --- thumbnail grid (openGrid) --- */
+            .grid-modal-grid {
+                flex: 1;
+                min-height: 0;
+                overflow-y: auto;
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+                grid-auto-rows: 120px;
+                gap: 8px;
+                padding: 14px 18px;
+            }
+
+            .grid-cell {
+                padding: 0;
+                border: 2px solid transparent;
+                border-radius: var(--r-sm);
+                background: var(--bg-code);
+                overflow: hidden;
+                cursor: pointer;
+            }
+
+            .grid-cell img {
+                display: block;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+            }
+
+            .grid-cell.current {
+                border-color: var(--text-dim);
+            }
+
+            .grid-cell:focus-visible {
+                outline: 2px solid var(--text);
+                outline-offset: 1px;
+            }
+
             .results-tabs {
                 display: flex;
                 gap: 4px;
@@ -1284,6 +1321,14 @@
                     </button>
                     <button
                         class="dock-btn"
+                        id="gridBtn"
+                        type="button"
+                        title="Thumbnail grid: all images (`)"
+                    >
+                        ▦
+                    </button>
+                    <button
+                        class="dock-btn"
                         id="resultsBtn"
                         type="button"
                         title="Results: script &amp; per-category checklist (Enter)"
@@ -1362,6 +1407,7 @@
                 sortFolders,
             } from '/lib/categories.js';
             import { replay } from '/lib/txns.js';
+            import { gridMove } from '/lib/grid.js';
             import { buildOps, lowerPosix, lowerWindows, refKey } from '/lib/script.js';
 
             /** @type {string[]} */
@@ -2706,6 +2752,130 @@
                 maybeRefocusOmnibar();
             }
 
+            // ---- thumbnail grid (all images, jump to any) ----------------------
+            /** @type {HTMLElement | null} */
+            let gridEl = null;
+            /** @type {(() => void) | null} */
+            let gridCleanup = null;
+
+            function openGrid() {
+                if (gridEl || resultsEl || openPopupEl || !images.length) return;
+                const prevFocus = document.activeElement;
+                const overlay = document.createElement('div');
+                overlay.className = 'results-modal-overlay';
+                const modal = document.createElement('div');
+                modal.className = 'results-modal';
+                overlay.appendChild(modal);
+
+                const head = document.createElement('div');
+                head.className = 'results-modal-head';
+                const title = document.createElement('span');
+                title.className = 'results-modal-title';
+                title.textContent = 'All images';
+                const sub = document.createElement('span');
+                sub.className = 'results-modal-sub';
+                sub.textContent = `${images.length} total`;
+                const closeBtn = document.createElement('button');
+                closeBtn.type = 'button';
+                closeBtn.className = 'results-modal-close';
+                closeBtn.textContent = 'Close';
+                closeBtn.title = 'Close (Esc)';
+                closeBtn.addEventListener('click', closeGrid);
+                head.append(title, sub, closeBtn);
+
+                const grid = document.createElement('div');
+                grid.className = 'grid-modal-grid';
+                /** @type {HTMLButtonElement[]} */
+                const cells = images.map((image, i) => {
+                    const cell = document.createElement('button');
+                    cell.type = 'button';
+                    cell.className = `grid-cell${i === currentIndex ? ' current' : ''}`;
+                    cell.title = image;
+                    cell.tabIndex = i === currentIndex ? 0 : -1;
+                    const img = document.createElement('img');
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
+                    img.alt = image;
+                    img.src = `/image/${encodeURIComponent(image)}`;
+                    cell.appendChild(img);
+                    cell.addEventListener('click', () => pick(i));
+                    return cell;
+                });
+                grid.append(...cells);
+                modal.append(head, grid);
+
+                /** @param {number} i */
+                function pick(i) {
+                    closeGrid();
+                    showImage(i);
+                }
+                /** @param {number} i */
+                function focusCell(i) {
+                    cells.forEach((c, j) => (c.tabIndex = j === i ? 0 : -1));
+                    cells[i].focus();
+                }
+                function columnCount() {
+                    const tracks = getComputedStyle(grid).gridTemplateColumns;
+                    return tracks.split(' ').filter(Boolean).length || 1;
+                }
+
+                const onKey = e => {
+                    if (e.key === 'Escape' || (e.key === '`' && !e.metaKey && !e.ctrlKey)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeGrid();
+                        return;
+                    }
+                    const at = cells.indexOf(/** @type {*} */ (document.activeElement));
+                    if (at < 0) {
+                        if (e.key === 'Tab') {
+                            // Focus is on Close (or nowhere): keep Tab inside the modal.
+                            e.preventDefault();
+                            focusCell(Math.max(0, currentIndex));
+                        }
+                        return;
+                    }
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        pick(at);
+                        return;
+                    }
+                    if (e.key === 'Tab') {
+                        e.preventDefault();
+                        closeBtn.focus();
+                        return;
+                    }
+                    const next = gridMove(at, e.key, columnCount(), cells.length);
+                    if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+                        e.preventDefault();
+                        focusCell(next);
+                    }
+                };
+                overlay.addEventListener('mousedown', e => {
+                    if (e.target === overlay) closeGrid();
+                });
+                document.addEventListener('keydown', onKey, true);
+                gridCleanup = () => {
+                    document.removeEventListener('keydown', onKey, true);
+                    if (prevFocus instanceof HTMLElement) prevFocus.focus();
+                };
+
+                document.body.appendChild(overlay);
+                gridEl = overlay;
+                const start = Math.min(Math.max(currentIndex, 0), cells.length - 1);
+                focusCell(start);
+                cells[start].scrollIntoView({ block: 'center' });
+            }
+
+            function closeGrid() {
+                if (!gridEl) return;
+                if (gridCleanup) gridCleanup();
+                gridCleanup = null;
+                gridEl.remove();
+                gridEl = null;
+                maybeRefocusOmnibar();
+            }
+
             /**
              * @param {string} buttonId
              * @param {string} text
@@ -2922,6 +3092,7 @@
                         'Enter',
                         'open the results popup (script + checklist); also the ☑ dock button',
                     ],
+                    ['`', 'open the thumbnail grid of all images (also the ▦ dock button)'],
                     ['/', 'focus the omnibar (Esc releases it)'],
                     ['↑/↓, Enter', 'in the omnibar: move / pick a match'],
                     [`${mod}+1-9`, 'in the omnibar: jump to that row'],
@@ -3401,6 +3572,7 @@
             document.getElementById('helpBtn').addEventListener('click', openKeyboardPopup);
             document.getElementById('optionsBtn').addEventListener('click', openOptionsPopup);
             document.getElementById('resultsBtn').addEventListener('click', openResults);
+            document.getElementById('gridBtn').addEventListener('click', openGrid);
 
             // Flush the session immediately on exit so a browse-only visit still
             // records position (navigation no longer schedules its own save).
@@ -3514,6 +3686,7 @@
             document.addEventListener('keydown', e => {
                 if (openPopupEl) return; // popup owns the keyboard while open
                 if (resultsEl) return; // the results popup owns the keyboard too
+                if (gridEl) return; // so does the thumbnail grid
 
                 const platformMod = isMacPlatform() ? e.metaKey : e.ctrlKey;
                 const otherMod = isMacPlatform() ? e.ctrlKey : e.metaKey;
@@ -3551,6 +3724,13 @@
                 if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '+') {
                     e.preventDefault();
                     createFolder();
+                    return;
+                }
+
+                // "`" opens the thumbnail grid (not a letter/digit, so no category clash).
+                if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '`') {
+                    e.preventDefault();
+                    openGrid();
                     return;
                 }
 
