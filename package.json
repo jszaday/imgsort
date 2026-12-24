@@ -25,13 +25,13 @@
         "glob": "^15.0.10"
     },
     "devDependencies": {
-        "@types/node": "^26.0.0",
+        "@types/node": "^22.0.0",
         "eslint": "^10.0.0",
         "prettier": "^3.10.0",
         "typescript": "^7.1.0",
         "vitest": "^5.1.0"
     },
-    "private": "true",
+    "private": true,
     "engines": {
         "node": ">=22.13.0"
     }
